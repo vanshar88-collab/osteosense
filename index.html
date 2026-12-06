@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>OsteoSense — Прототип розумного імпланта</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    background: #05070d;
+    color: #f1f5f9;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overflow: hidden;
+    width: 100vw;
+    height: 100vh;
+    user-select: none;
+  }
+  canvas {
+    display: block;
+    width: 100vw;
+    height: 100vh;
+    touch-action: none;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+
+  /* Стартова заставка NFC (автоматично зникає + закривається кліком) */
+  #nfcSplash {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at center, #0c192c 0%, #05070d 75%);
+    z-index: 999;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    transition: opacity 0.45s ease;
+    cursor: pointer;
+  }
+  .nfc-ring {
+    width: 84px;
+    height: 84px;
+    border-radius: 24px;
+    background: linear-gradient(135deg, #0284c7, #38bdf8);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-weight: 800;
+    font-size: 22px;
+    color: #082f49;
+    box-shadow: 0 0 0 12px rgba(56, 189, 248, 0.14), 0 0 35px rgba(56, 189, 248, 0.55);
+    animation: pulse 1.2s infinite;
+  }
+  @keyframes pulse {
+    0% { transform: scale(0.96); }
+    50% { transform: scale(1.04); }
+    100% { transform: scale(0.96); }
+  }
+
+  /* Верхня панель */
+  .topbar {
+    position: fixed;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .brand {
+    pointer-events: auto;
+    background: rgba(13, 18, 30, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 8px 14px;
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #38bdf8;
+    box-shadow: 0 0 10px #38bdf8;
+  }
+  .brand-title { font-size: 13px; font-weight: 700; }
+  .brand-sub { font-size: 11px; color: #38bdf8; }
+  .top-actions { pointer-events: auto; display: flex; gap: 6px; }
+  .btn-pill {
+    background: rgba(15, 23, 42, 0.9);
+    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    padding: 7px 12px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .btn-pill:active { transform: scale(0.96); }
+
+  /* Кнопки зуму зліва */
+  .zoom-bar {
+    position: fixed;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    z-index: 20;
+    background: rgba(13, 18, 30, 0.85);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 6px;
+    border-radius: 12px;
+    backdrop-filter: blur(10px);
+  }
+  .zoom-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-size: 17px;
+    font-weight: 700;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .zoom-btn:active { background: rgba(56, 189, 248, 0.3); }
+  .zoom-label {
+    font-size: 10px;
+    text-align: center;
+    color: #94a3b8;
+    font-family: monospace;
+  }
+
+  /* Картка пояснень для викладача */
+  .card {
+    position: fixed;
+    top: 58px;
+    right: 12px;
+    width: 340px;
+    max-width: calc(100vw - 66px);
+    background: rgba(13, 18, 30, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 14px;
+    padding: 14px;
+    z-index: 20;
+    backdrop-filter: blur(14px);
+    transition: transform 0.25s ease, opacity 0.25s ease;
+  }
+  .card.collapsed {
+    transform: translateY(-10px);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .card-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 3px 9px;
+    border-radius: 99px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  .card-title { font-size: 14.5px; font-weight: 700; color: #fff; margin-bottom: 7px; line-height: 1.3; }
+  .card-body {
+    font-size: 12px;
+    line-height: 1.48;
+    color: #cbd5e1;
+    white-space: pre-line;
+    max-height: 30vh;
+    overflow-y: auto;
+    margin-bottom: 10px;
+  }
+  .card-nav {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    padding-top: 9px;
+  }
+  .nav-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border: none;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .nav-btn.primary { background: #0284c7; }
+  .step-ind { font-size: 11px; color: #94a3b8; font-family: monospace; }
+
+  /* Нижня панель телеметрії та симуляції */
+  .bottom-dock {
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    right: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .telemetry {
+    pointer-events: auto;
+    background: rgba(13, 18, 30, 0.92);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    padding: 6px 14px;
+    border-radius: 99px;
+    font-size: 11.5px;
+    font-weight: 600;
+    font-family: monospace;
+    color: #38bdf8;
+    text-align: center;
+  }
+  .sim-row {
+    pointer-events: auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+  }
+  .sim-btn {
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 7px 11px;
+    border-radius: 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    color: #fff;
+  }
+  .sim-ok { background: #064e3b; border-color: #059669; color: #6ee7b7; }
+  .sim-warn { background: #78350f; border-color: #d97706; color: #fde68a; }
+  .sim-danger { background: #7f1d1d; border-color: #dc2626; color: #fecaca; }
+  .sim-xray { background: #1e293b; border-color: #38bdf8; color: #bae6fd; }
+</style>
+</head>
+<body>
+
+<div id="nfcSplash" onclick="hideSplash()">
+  <div class="nfc-ring">NFC</div>
+  <div style="font-size:16px;font-weight:700;">Зчитування мітки NTAG215...</div>
+  <div style="font-size:12px;color:#94a3b8;text-align:center;padding:0 20px;">ID: OS-FEMUR-2026 • Пасивний сенсорний вузол усередині пористого імпланта</div>
+</div>
+
+<div class="topbar">
+  <div class="brand">
+    <div class="dot"></div>
+    <div>
+      <div class="brand-title">OsteoSense <span class="brand-sub">• Прототип (UA)</span></div>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="btn-pill" onclick="toggleCard()">Картка</button>
+    <button class="btn-pill" onclick="showSplash()">NFC Скан</button>
+  </div>
+</div>
+
+<div class="zoom-bar">
+  <button class="zoom-btn" onclick="changeZoom(0.28)" title="Наблизити">+</button>
+  <div class="zoom-label" id="zoomVal">105%</div>
+  <button class="zoom-btn" onclick="changeZoom(-0.28)" title="Віддалити">&minus;</button>
+  <button class="zoom-btn" onclick="resetCamera()" title="Скинути камеру" style="font-size:13px;">&#8962;</button>
+</div>
+
+<div class="card" id="infoCard">
+  <div class="card-tag" id="cTag">Огляд</div>
+  <div class="card-title" id="cTitle"></div>
+  <div class="card-body" id="cBody"></div>
+  <div class="card-nav">
+    <button class="nav-btn" onclick="stepNode(-1)">&larr; Назад</button>
+    <span class="step-ind" id="cStep">1 / 7</span>
+    <button class="nav-btn primary" onclick="stepNode(1)">Далі &rarr;</button>
+  </div>
+</div>
+
+<div class="bottom-dock">
+  <div class="telemetry" id="teleBox">Остеоінтеграція: 74% | Навантаження: 24% | Темп: 36.6 °C (НОРМА)</div>
+  <div class="sim-row">
+    <button class="sim-btn sim-ok" onclick="setSim('ok')">Норма</button>
+    <button class="sim-btn sim-warn" onclick="setSim('warn')">Навантаження 88%</button>
+    <button class="sim-btn sim-danger" onclick="setSim('danger')">Запалення 38.7°C</button>
+    <button class="sim-btn sim-xray" id="xrayBtn" onclick="toggleXray()">Рентген-розріз: ВИМК</button>
+  </div>
+</div>
+
+<canvas id="scene"></canvas>
+
+<script>
+const NODES = [{"tag": "Огляд прототипу", "color": "#38bdf8", "title": "OsteoSense: Як працює цей прототип", "body": "Демонстраційний прототип розумного кісткового імпланта (Комп'ютерна Академія ШАГ, Одеса).\n\n1. Фізичний макет надруковано на 3D-принтері Bambu Lab H2D: біла кістка (PLA Matte) + сіра пориста вставка Gyroid.\n2. Всередину під час паузи друку закладено пасивну NFC-мітку NTAG215 без батарейок.\n3. При піднесенні смартфона відкривається цей кабінет телеметрії лікаря.", "zoom": 1.05, "xray": false}, {"tag": "Внутрішня будова", "color": "#fbbf24", "title": "Пасивний NFC-вузол усередині пор", "body": "• У центрі пористої вставки вирізано кишеню 27×1 мм, куди під час паузи друку (Add Pause) вкладено чип NTAG215.\n• Золота кільцева антена приймає енергію від смартфона лікаря та миттєво передає ID імпланта без жодних батарейок.\n• Режим «Рентген-розріз» показує чип крізь стінки кості.", "zoom": 1.95, "xray": true}, {"tag": "Медична проблема", "color": "#a855f7", "title": "Проблема «Сліпої зони» після операції", "body": "Після встановлення звичайного 3D-імпланта лікар не бачить, як кісткова тканина проростає в пори (остеоінтеграція), чи немає перевантаження або прихованого запалення.\n\nПацієнту доводиться регулярно робити рентген та КТ. OsteoSense дає контроль за 1 секунду без променевого навантаження.", "zoom": 1.25, "xray": false}, {"tag": "3D-друк H2D", "color": "#38bdf8", "title": "Двоматеріальний друк на Bambu Lab H2D", "body": "• 1-ше сопло: білий матовий пластик PLA Matte (імітація живої стегнової кістки).\n• 2-ге сопло: сірий пластик із тривимірною комірчастою структурою Gyroid 28% без верхніх та нижніх кришок (імітація губчастого титану для проростання кістки).", "zoom": 1.55, "xray": true}, {"tag": "Апаратний стенд", "color": "#ef4444", "title": "Живі датчики на стенді ESP32-C3 / S3", "body": "Для демонстрації на захисті підключено стенд ESP32:\n• Тензодатчик FSR402 (GPIO1 + резистор 10 кОм) — фіксує стискання імпланта.\n• Термодатчик DS18B20 (GPIO2 + резистор 4.7 кОм) — ловить локальне підвищення температури (запалення).\n• Натисніть кнопки внизу екрана, щоб перевірити реакцію 3D-моделі.", "zoom": 1.35, "xray": false}, {"tag": "Прототип vs Медицина", "color": "#10b981", "title": "Відмінність прототипу від медичного виробу", "body": "• Поточний стенд валідує ІТ-архітектуру: «пористий імплант + безконтактне зчитування + кабінет лікаря».\n• У промисловому медичному виробі замість пластику використовується медичний титан або PEEK, а замість наклейки NTAG215 — герметичні безбатарейкові MEMS-датчики деформації та мікротермістори.", "zoom": 1.15, "xray": true}, {"tag": "Бізнес-модель", "color": "#f59e0b", "title": "Монетизація B2B + SaaS", "body": "• B2B (Виробники 3D-імплантів): закупівля сенсорного модуля/ліцензії (~$40–80 на імплант при ціні виробу $1 500–3 000+).\n• SaaS (Клініки ортопедії та реабілітації): підписка на веб-кабінет лікаря (~$150–300/міс) для моніторингу пацієнтів.", "zoom": 1.05, "xray": false}];
+
+let idx = 0;
+let zoom = 1.05;
+let targetZoom = 1.05;
+let rotY = 0.45;
+let rotX = 0.16;
+let xrayMode = false;
+let implantColor = "#38bdf8";
+let pulsePhase = 0;
+
+function hideSplash() {
+  const s = document.getElementById("nfcSplash");
+  if (!s) return;
+  s.style.opacity = "0";
+  setTimeout(function() { s.style.display = "none"; }, 450);
+}
+
+function showSplash() {
+  const s = document.getElementById("nfcSplash");
+  if (!s) return;
+  s.style.display = "flex";
+  setTimeout(function() { s.style.opacity = "1"; }, 10);
+  setTimeout(hideSplash, 1200);
+}
+
+setTimeout(hideSplash, 1100);
+
+function toggleCard() {
+  document.getElementById("infoCard").classList.toggle("collapsed");
+}
+
+function changeZoom(delta) {
+  targetZoom = Math.max(0.55, Math.min(3.2, targetZoom + delta));
+}
+
+function resetCamera() {
+  targetZoom = 1.05;
+  rotY = 0.45;
+  rotX = 0.16;
+}
+
+function toggleXray() {
+  xrayMode = !xrayMode;
+  document.getElementById("xrayBtn").textContent = "Рентген-розріз: " + (xrayMode ? "УВІМК" : "ВИМК");
+}
+
+function updateCard() {
+  const n = NODES[idx];
+  const tag = document.getElementById("cTag");
+  tag.textContent = n.tag;
+  tag.style.background = n.color + "26";
+  tag.style.color = n.color;
+  document.getElementById("cTitle").textContent = n.title;
+  document.getElementById("cBody").textContent = n.body;
+  document.getElementById("cStep").textContent = (idx + 1) + " / " + NODES.length;
+  targetZoom = n.zoom || 1.1;
+  xrayMode = !!n.xray;
+  document.getElementById("xrayBtn").textContent = "Рентген-розріз: " + (xrayMode ? "УВІМК" : "ВИМК");
+}
+
+function stepNode(dir) {
+  idx = (idx + dir + NODES.length) % NODES.length;
+  updateCard();
+}
+
+function setSim(mode) {
+  const box = document.getElementById("teleBox");
+  if (mode === "ok") {
+    implantColor = "#38bdf8";
+    box.style.color = "#38bdf8";
+    box.style.borderColor = "rgba(56,189,248,0.4)";
+    box.textContent = "Остеоінтеграція: 74% | Навантаження: 24% | Темп: 36.6 °C (НОРМА)";
+  } else if (mode === "warn") {
+    implantColor = "#f59e0b";
+    box.style.color = "#fbbf24";
+    box.style.borderColor = "rgba(245,158,11,0.55)";
+    box.textContent = "УВАГА: Перевантаження 88% (FSR402) | Темп: 36.8 °C";
+  } else {
+    implantColor = "#ef4444";
+    box.style.color = "#f87171";
+    box.style.borderColor = "rgba(239,68,68,0.6)";
+    box.textContent = "ТРИВОГА: Ризик запалення 38.7 °C (DS18B20) | Навантаження: 31%";
+  }
+}
+
+updateCard();
+
+/* 3D-двигун деталізованої стегнової кістки, пористого імпланта Gyroid та NFC-чипа */
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+let W = 0, H = 0;
+
+function resize() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+window.addEventListener("resize", resize);
+resize();
+
+const points = [];
+/* 1. Верхня та нижня частини стегнової кістки (PLA Matte) */
+for (let i = 0; i < 950; i++) {
+  const isTop = i < 475;
+  const u = Math.random();
+  const t = isTop ? (-0.98 + u * 0.68) : (0.30 + u * 0.68);
+  const a = Math.random() * Math.PI * 2;
+  const flare = 1.0 + Math.pow(Math.abs(t), 2.6) * 1.45;
+  const r = 44 * flare * (0.78 + 0.22 * Math.random());
+  const headShift = t < -0.52 ? (t + 0.52) * -46 : 0;
+  points.push({
+    type: "bone",
+    x: Math.cos(a) * r + headShift,
+    y: t * 215,
+    z: Math.sin(a) * r,
+    size: 1.45
+  });
+}
+
+/* 2. Центральна пориста вставка-імплант (Gyroid 28%) */
+for (let i = 0; i < 620; i++) {
+  const t = (Math.random() * 2 - 1) * 0.29;
+  const a = Math.random() * Math.PI * 2;
+  const gyroidWave = Math.sin(t * 28 + Math.cos(a * 4) * 2);
+  const r = 47 * (0.55 + 0.45 * Math.abs(gyroidWave));
+  points.push({
+    type: "implant",
+    x: Math.cos(a) * r,
+    y: t * 215,
+    z: Math.sin(a) * r,
+    size: 1.85
+  });
+}
+
+/* 3. Внутрішня золота кільцева антена NFC та зелений мікрочип NTAG215 */
+for (let i = 0; i < 120; i++) {
+  const a = (i / 120) * Math.PI * 2;
+  const rad = 22 + (i % 3) * 2.2;
+  points.push({
+    type: "coil",
+    x: Math.cos(a) * rad,
+    y: (i % 2 - 0.5) * 3,
+    z: Math.sin(a) * rad,
+    size: 2.1
+  });
+}
+for (let gx = -3; gx <= 3; gx++) {
+  for (let gz = -3; gz <= 3; gz++) {
+    points.push({
+      type: "chip",
+      x: gx * 2.4,
+      y: 0,
+      z: gz * 2.4,
+      size: 2.5
+    });
+  }
+}
+
+/* Управління мишею та дотиками (обертання + щипок двома пальцями) */
+let isDrag = false, lastX = 0, lastY = 0, pinchDist = 0;
+
+canvas.addEventListener("pointerdown", function(e) {
+  isDrag = true;
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+window.addEventListener("pointerup", function() { isDrag = false; });
+window.addEventListener("pointermove", function(e) {
+  if (!isDrag) return;
+  rotY += (e.clientX - lastX) * 0.007;
+  rotX = Math.max(-1.2, Math.min(1.2, rotX + (e.clientY - lastY) * 0.007));
+  lastX = e.clientX;
+  lastY = e.clientY;
+});
+
+canvas.addEventListener("wheel", function(e) {
+  e.preventDefault();
+  changeZoom(e.deltaY < 0 ? 0.16 : -0.16);
+}, { passive: false });
+
+canvas.addEventListener("touchstart", function(e) {
+  if (e.touches.length === 2) {
+    pinchDist = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+  }
+}, { passive: true });
+
+canvas.addEventListener("touchmove", function(e) {
+  if (e.touches.length === 2) {
+    const d = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY
+    );
+    if (pinchDist > 0) {
+      changeZoom((d - pinchDist) * 0.006);
+    }
+    pinchDist = d;
+  }
+}, { passive: true });
+
+function project(x, y, z) {
+  const cy = Math.cos(rotY), sy = Math.sin(rotY);
+  const cx = Math.cos(rotX), sx = Math.sin(rotX);
+  const x1 = x * cy - z * sy;
+  const z1 = x * sy + z * cy;
+  const y2 = y * cx - z1 * sx;
+  const z2 = y * sx + z1 * cx;
+  const fov = 560;
+  const sc = (fov / (fov + z2 + 310)) * zoom;
+  const cxScreen = W < 768 ? W * 0.44 : W * 0.42;
+  const cyScreen = W < 768 ? H * 0.56 : H * 0.52;
+  return { sx: cxScreen + x1 * sc, sy: cyScreen + y2 * sc, sc: sc, z: z2 };
+}
+
+function drawCallout(px, py, label, sub, color) {
+  const dir = px > W * 0.42 ? 1 : -1;
+  const lx = px + dir * (W < 600 ? 46 : 75);
+  const ly = py - 24;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.2;
+  ctx.globalAlpha = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(px, py);
+  ctx.lineTo(lx, ly);
+  ctx.lineTo(lx + dir * 18, ly);
+  ctx.stroke();
+
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = dir > 0 ? "left" : "right";
+  ctx.font = "700 11px sans-serif";
+  ctx.fillStyle = "#f8fafc";
+  ctx.fillText(label, lx + dir * 22, ly - 2);
+  ctx.font = "10px sans-serif";
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText(sub, lx + dir * 22, ly + 11);
+  ctx.restore();
+}
+
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  zoom += (targetZoom - zoom) * 0.1;
+  document.getElementById("zoomVal").textContent = Math.round(zoom * 100) + "%";
+
+  if (!isDrag) rotY += 0.0035;
+  pulsePhase += 0.04;
+
+  const projected = points.map(function(p) {
+    const pr = project(p.x, p.y, p.z);
+    return { p: p, sx: pr.sx, sy: pr.sy, sc: pr.sc, z: pr.z };
+  });
+  projected.sort(function(a, b) { return b.z - a.z; });
+
+  for (let i = 0; i < projected.length; i++) {
+    const item = projected[i];
+    if (item.sc <= 0.05) continue;
+    const t = item.p.type;
+
+    if (t === "bone") {
+      ctx.globalAlpha = xrayMode ? 0.14 : 0.42;
+      ctx.fillStyle = "#e2e8f0";
+    } else if (t === "implant") {
+      ctx.globalAlpha = xrayMode ? 0.35 : 0.85;
+      ctx.fillStyle = implantColor;
+    } else if (t === "coil") {
+      ctx.globalAlpha = xrayMode ? 0.95 : 0.32;
+      ctx.fillStyle = "#fbbf24";
+    } else {
+      ctx.globalAlpha = xrayMode ? 1.0 : 0.38;
+      ctx.fillStyle = "#10b981";
+    }
+
+    ctx.beginPath();
+    ctx.arc(item.sx, item.sy, Math.max(0.8, item.p.size * item.sc), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  /* Радіохвиля NFC від центру чипа */
+  const center = project(0, 0, 0);
+  const waveR = ((pulsePhase % 3.14) / 3.14) * 58 * center.sc;
+  ctx.save();
+  ctx.strokeStyle = implantColor;
+  ctx.lineWidth = 1.5;
+  ctx.globalAlpha = (1 - (pulsePhase % 3.14) / 3.14) * 0.7;
+  ctx.beginPath();
+  ctx.arc(center.sx, center.sy, waveR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  /* Виноски-пояснення на 3D-моделі */
+  const boneAnchor = project(28, -115, 25);
+  const impAnchor = project(44, 28, 22);
+  drawCallout(boneAnchor.sx, boneAnchor.sy, "Кістка (PLA Matte)", "1-ше сопло Bambu H2D", "#cbd5e1");
+  drawCallout(impAnchor.sx, impAnchor.sy, "Імплант Gyroid 28%", "2-ге сопло • Пориста сітка", implantColor);
+  if (xrayMode || zoom > 1.35) {
+    drawCallout(center.sx, center.sy, "NFC-мітка NTAG215", "Без батарейок (кишеня 27 мм)", "#fbbf24");
+  }
+
+  requestAnimationFrame(render);
+}
+render();
+</script>
+</body>
+</html>
